@@ -445,6 +445,12 @@ if tar -xOf /tmp/stepad-nsp-installer.tar.gz \
     rm -f /tmp/stepad-rollback-point.sh
 fi
 
+# El servicio debe detenerse antes de reemplazar su directorio: si sigue
+# corriendo con cwd dentro de la app, el rm -rf deja el proceso sin cwd y
+# sus componentes fallan al recuperarse ("getcwd() failed", interfaz
+# inexistente, etc.) durante el update.
+echo "==> Deteniendo servicio para reemplazar el código"
+systemctl stop stepad-nsp 2>/dev/null || true
 rm -rf "/home/${APP_USER}/stepad-nsp"
 tar xzf /tmp/stepad-nsp-installer.tar.gz -C "/home/${APP_USER}"
 
@@ -458,5 +464,9 @@ if [ -n "${CONFIG_BACKUP}" ] && [ -f "${CONFIG_BACKUP}" ]; then
 fi
 
 echo "==> Instalando (detecta si ya existe una versión y la actualiza)"
-STEPAD_SKIP_ROLLBACK_POINT=1 STEPAD_PRE_UPDATE_POINT="${PRE_UPDATE_POINT}" \
-    bash "/home/${APP_USER}/stepad-nsp/install.sh"
+if ! STEPAD_SKIP_ROLLBACK_POINT=1 STEPAD_PRE_UPDATE_POINT="${PRE_UPDATE_POINT}" \
+    bash "/home/${APP_USER}/stepad-nsp/install.sh"; then
+    echo "ERROR: la instalación falló; reactivando el servicio con el código disponible..."
+    systemctl start stepad-nsp 2>/dev/null || true
+    exit 1
+fi
