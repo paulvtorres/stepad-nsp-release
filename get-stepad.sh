@@ -445,6 +445,15 @@ if tar -xOf /tmp/stepad-nsp-installer.tar.gz \
     rm -f /tmp/stepad-rollback-point.sh
 fi
 
+# El watchdog externo no debe reiniciar el servicio mientras el update
+# reemplaza el código (el servicio está detenido/arrancando >3 min).
+UPDATE_MARKER="/run/stepad-update"
+touch "$UPDATE_MARKER" 2>/dev/null || true
+cleanup_update_marker() {
+    rm -f "$UPDATE_MARKER" 2>/dev/null || true
+}
+trap cleanup_update_marker EXIT
+
 # El servicio debe detenerse antes de reemplazar su directorio: si sigue
 # corriendo con cwd dentro de la app, el rm -rf deja el proceso sin cwd y
 # sus componentes fallan al recuperarse ("getcwd() failed", interfaz
