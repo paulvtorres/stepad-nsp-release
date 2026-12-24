@@ -229,14 +229,20 @@ if ! command -v openssl >/dev/null 2>&1; then
     exit 1
 fi
 
+# Carpeta temporal propia (0700, nombre aleatorio): este script corre como
+# root y con nombres fijos en /tmp otro usuario local podría adelantarse.
+WORK_DIR="$(mktemp -d /tmp/stepad-install.XXXXXX)"
+trap 'rm -rf "${WORK_DIR}"' EXIT
+INSTALLER="${WORK_DIR}/stepad-nsp-installer.tar.gz"
+
 download_installer() {
     echo "==> Descargando instalador: $1"
-    curl -fsSL "$1" -o /tmp/stepad-nsp-installer.tar.gz
+    curl -fsSL "$1" -o "${INSTALLER}"
 }
 
 download_signature() {
     echo "==> Descargando firma: $1"
-    if ! curl -fsSL "$1" -o /tmp/stepad-nsp-installer.tar.gz.sig; then
+    if ! curl -fsSL "$1" -o "${INSTALLER}.sig"; then
         echo "ERROR: no se pudo descargar la firma del instalador."
         echo "No se ejecutó nada. Reintenta en unos minutos."
         exit 1
@@ -244,11 +250,11 @@ download_signature() {
 }
 
 verify_installer() {
-    local pub=/tmp/stepad-nsp-update.pub.pem
-    local sig=/tmp/stepad-nsp-installer.tar.gz.sig
+    local pub="${WORK_DIR}/update.pub.pem"
+    local sig="${INSTALLER}.sig"
     printf '%s\n' "${PUBKEY_PEM}" > "${pub}"
     openssl pkeyutl -verify -pubin -inkey "${pub}" -rawin \
-        -in /tmp/stepad-nsp-installer.tar.gz -sigfile "${sig}" \
+        -in "${INSTALLER}" -sigfile "${sig}" \
         >/dev/null 2>&1
 }
 
@@ -259,7 +265,7 @@ installed_version() {
 }
 
 package_version() {
-    tar -xOf /tmp/stepad-nsp-installer.tar.gz stepad-nsp/VERSION 2>/dev/null \
+    tar -xOf "${INSTALLER}" stepad-nsp/VERSION 2>/dev/null \
         | tr -d '\r\n' || true
 }
 
@@ -272,13 +278,13 @@ installer_ok() {
     # nativo (sin tuberias hacia comandos que cortan la lectura).
     local listing content
 
-    listing="$(tar -tzf /tmp/stepad-nsp-installer.tar.gz 2>/dev/null || true)"
+    listing="$(tar -tzf "${INSTALLER}" 2>/dev/null || true)"
 
     if [[ "${listing}" != *"stepad-nsp/backend/migrations/versions/0009_email_subjects.py"* ]]; then
         return 1
     fi
 
-    content="$(tar -xOf /tmp/stepad-nsp-installer.tar.gz \
+    content="$(tar -xOf "${INSTALLER}" \
         stepad-nsp/backend/backups/models/backup_settings.py 2>/dev/null || true)"
 
     [[ "${content}" == *"Integer, String"* ]] || return 1
@@ -434,15 +440,15 @@ fi
 echo "==> Guardando punto de retorno (rollback)"
 PRE_UPDATE_POINT=""
 POINT_BEFORE="$(ls -1t /var/lib/stepad/rollback/*.app.tar.gz 2>/dev/null | head -1 || true)"
-if tar -xOf /tmp/stepad-nsp-installer.tar.gz \
-    stepad-nsp/scripts/rollback-point.sh > /tmp/stepad-rollback-point.sh 2>/dev/null; then
+if tar -xOf "${INSTALLER}" \
+    stepad-nsp/scripts/rollback-point.sh > "${WORK_DIR}/rollback-point.sh" 2>/dev/null; then
     STEPAD_APP_DIR="/home/${APP_USER}/stepad-nsp" \
-        bash /tmp/stepad-rollback-point.sh || true
+        bash "${WORK_DIR}/rollback-point.sh" || true
     POINT_AFTER="$(ls -1t /var/lib/stepad/rollback/*.app.tar.gz 2>/dev/null | head -1 || true)"
     if [ -n "${POINT_AFTER}" ] && [ "${POINT_AFTER}" != "${POINT_BEFORE}" ]; then
         PRE_UPDATE_POINT="${POINT_AFTER}"
     fi
-    rm -f /tmp/stepad-rollback-point.sh
+    rm -f "${WORK_DIR}/rollback-point.sh"
 fi
 
 # El watchdog externo no debe reiniciar el servicio mientras el update
@@ -451,6 +457,7 @@ UPDATE_MARKER="/run/stepad-update"
 touch "$UPDATE_MARKER" 2>/dev/null || true
 cleanup_update_marker() {
     rm -f "$UPDATE_MARKER" 2>/dev/null || true
+    rm -rf "${WORK_DIR}"
 }
 trap cleanup_update_marker EXIT
 
@@ -461,7 +468,7 @@ trap cleanup_update_marker EXIT
 echo "==> Deteniendo servicio para reemplazar el código"
 systemctl stop stepad-nsp 2>/dev/null || true
 rm -rf "/home/${APP_USER}/stepad-nsp"
-tar xzf /tmp/stepad-nsp-installer.tar.gz -C "/home/${APP_USER}"
+tar xzf "${INSTALLER}" -C "/home/${APP_USER}"
 
 if [ -n "${CONFIG_BACKUP}" ] && [ -f "${CONFIG_BACKUP}" ]; then
   mkdir -p /etc/stepad
