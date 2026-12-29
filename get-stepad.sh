@@ -132,7 +132,7 @@ do_rollback() {
     echo "==> Restaurando código ${version}"
     rm -rf "${APP_DIR}/backend" "${APP_DIR}/frontend" "${APP_DIR}/scripts" \
         "${APP_DIR}/docs" "${APP_DIR}/install.sh" "${APP_DIR}/install.py" \
-        "${APP_DIR}/requirements.txt" "${APP_DIR}/VERSION" \
+        "${APP_DIR}/requirements.txt" "${APP_DIR}/requirements.lock" "${APP_DIR}/VERSION" \
         "${APP_DIR}/alembic.ini" "${APP_DIR}/stepad-nsp.service" 2>/dev/null
     if ! tar xzf "${app}" -C "${APP_DIR}"; then
         echo "ERROR: no se pudo extraer el código; el servicio queda detenido."
